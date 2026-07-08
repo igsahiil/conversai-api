@@ -394,7 +394,7 @@ async function handleCallWebhook(callPayload, value) {
     const call = await Call.findOneAndUpdate(
       { callId },
       { $set: updates, $setOnInsert: { startedAt: new Date() } },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
 
     const serialized = call.toObject();
@@ -438,7 +438,7 @@ async function handleCallPermissionWebhook(permissionPayload, value) {
           meta: { lastWebhook: permissionPayload },
         },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
 
     emitCallPermissionUpdated(client._id, permission.toObject());

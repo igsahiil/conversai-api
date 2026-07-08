@@ -289,7 +289,7 @@ export const requestOutboundPermission = async (req, res) => {
         },
         $inc: { requestCount: 1 },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
 
     emitCallPermissionUpdated(client._id, permission.toObject());
