@@ -23,8 +23,8 @@ jobs:
           ARGS: "-rlgoDzvO --delete"
           SOURCE: "./"
           REMOTE_HOST: "35.154.240.180"
-          REMOTE_USER: "conversai"
-          TARGET: "/home/api-conversai/htdocs/api.conversai.in/"
+          REMOTE_USER: "conversai-api"
+          TARGET: "/home/conversai-api/htdocs/api.conversai.in/"
           EXCLUDE: "/node_modules/, /.env, /logs/, /coverage/, /.git/, /.github/"
 
       - name: Install dependencies & restart Node service via PM2
