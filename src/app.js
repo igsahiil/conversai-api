@@ -77,9 +77,7 @@ app.use(helmet({
 
 // CORS - Allow multiple origins
 const allowedOrigins = [
-  'http://localhost:3000',
-  'https://conversai-onboard.imaker.in',
-  'https://downloadable-earrings-required-underlying.trycloudflare.com',
+  'https://app.conversai.in',
   process.env.FRONTEND_URL,
 ].filter(Boolean);
 
