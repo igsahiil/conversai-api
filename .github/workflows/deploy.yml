@@ -1,0 +1,39 @@
+name: Deploy Backend API to CloudPanel
+
+on:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  deploy:
+    name: Deploy API
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy files via SSH/rsync
+        uses: easingthemes/ssh-deploy@main
+        with:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          # Exclude node_modules, logs, coverage, and the production .env file
+          ARGS: "-rlgoDzvO --delete"
+          SOURCE: "./"
+          REMOTE_HOST: "35.154.240.180"
+          REMOTE_USER: "conversai"
+          TARGET: "/home/api-conversai/htdocs/api.conversai.in/"
+          EXCLUDE: "/node_modules/, /.env, /logs/, /coverage/, /.git/, /.github/"
+
+      - name: Install dependencies & restart Node service via PM2
+        uses: appleboy/ssh-action@master
+        with:
+          host: "35.154.240.180"
+          username: "conversai-api"
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            cd /home/conversai-api/htdocs/api.conversai.in
+            npm install --omit=dev
+            pm2 restart backend

@@ -1,0 +1,77 @@
+{
+  "name": "conversai-backend",
+  "version": "1.0.0",
+  "description": "WhatsApp Business API Management Platform - Backend",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "seed:plans": "node src/scripts/seedPlans.js",
+    "seed:countries": "node src/scripts/seedCountries.js",
+    "seed:wallet-rates": "node src/scripts/seedWalletRates.js",
+    "make:system-admin": "node src/scripts/makeSystemAdmin.js",
+    "test": "jest --coverage",
+    "lint": "eslint src/**/*.js",
+    "format": "prettier --write \"src/**/*.js\""
+  },
+  "keywords": [
+    "whatsapp",
+    "business-api",
+    "messaging",
+    "api"
+  ],
+  "author": "ConversAI Team",
+  "license": "ISC",
+  "dependencies": {
+    "ajv": "^8.18.0",
+    "axios": "^1.18.1",
+    "bcryptjs": "^2.4.3",
+    "compression": "^1.7.4",
+    "cookie-parser": "^1.4.6",
+    "cors": "^2.8.5",
+    "crypto-js": "^4.2.0",
+    "csv-parser": "^3.2.0",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-rate-limit": "^7.1.5",
+    "express-validator": "^7.0.1",
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0",
+    "fs": "^0.0.1-security",
+    "helmet": "^7.1.0",
+    "joi": "^18.2.3",
+    "json2csv": "^6.0.0-alpha.2",
+    "jsonwebtoken": "^9.0.2",
+    "jws": "^4.0.1",
+    "libphonenumber-js": "^1.13.8",
+    "lodash": "^4.18.1",
+    "mongoose": "^9.7.3",
+    "morgan": "^1.10.0",
+    "multer": "^2.2.0",
+    "node-cron": "^4.5.0",
+    "otplib": "^13.4.1",
+    "path": "^0.12.7",
+    "qrcode": "^1.5.4",
+    "qs": "^6.15.3",
+    "socket.io": "^4.6.0",
+    "url": "^0.11.4",
+    "winston": "^3.11.0"
+  },
+  "devDependencies": {
+    "eslint": "^8.56.0",
+    "jest": "^29.7.0",
+    "nodemon": "^3.0.2",
+    "prettier": "^3.1.1",
+    "supertest": "^6.3.3"
+  },
+  "overrides": {
+    "@istanbuljs/load-nyc-config": {
+      "js-yaml": "^5.2.0"
+    }
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  }
+}
