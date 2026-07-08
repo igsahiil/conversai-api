@@ -10,7 +10,8 @@ export const initializeSocket = (server) => {
   io = new Server(server, {
     cors: {
       origin: [
-        'https://app.conversai.in/',
+        'https://app.conversai.in',
+        'https://conversai.in',
         process.env.FRONTEND_URL,
       ].filter(Boolean),
       credentials: true,
