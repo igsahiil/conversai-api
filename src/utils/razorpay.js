@@ -273,3 +273,43 @@ export const verifyConfiguredRazorpayPayment = async ({
 
   return payment;
 };
+
+export const chargeSavedRazorpayToken = async ({
+  amount,
+  currency,
+  customerId,
+  token,
+  email,
+  contact,
+  orderId,
+  description = 'Recurring subscription charge',
+}) => {
+  const auth = await getConfiguredRazorpayAuth();
+  const payload = {
+    email,
+    contact,
+    amount: toSubunits(amount, currency),
+    currency: currency.toUpperCase(),
+    customer_id: customerId,
+    token: token,
+    recurring: '1',
+    description,
+  };
+
+  if (orderId) {
+    payload.order_id = orderId;
+  }
+
+  const response = await axios.post(`${RAZORPAY_API_URL}/payments`, payload, {
+    auth: {
+      username: auth.username,
+      password: auth.password,
+    },
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
+
+  return response.data;
+};
+

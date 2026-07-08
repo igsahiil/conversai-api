@@ -5,6 +5,12 @@ import PaymentMethod from '../models/PaymentMethod.js';
 import Subscription from '../models/Subscription.js';
 import Client from '../models/Client.js';
 import logger from '../utils/logger.js';
+import paymentConfig from '../config/payment.js';
+import {
+  createConfiguredRazorpayOrder,
+  getConfiguredRazorpaySettings,
+  chargeSavedRazorpayToken,
+} from '../utils/razorpay.js';
 
 const invoiceNumber = () => `INV-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 const addDays = (date, days) => new Date(new Date(date).getTime() + days * 24 * 60 * 60 * 1000);
@@ -12,14 +18,70 @@ const addDays = (date, days) => new Date(new Date(date).getTime() + days * 24 * 
 export const gatewayAdapters = {
   razorpay: {
     async chargeSavedMethod({ invoice, paymentMethod, idempotencyKey }) {
-      return {
-        status: paymentMethod?.externalMethodId ? 'processing' : 'requires_action',
-        externalOrderId: `rzp_order_${invoice._id}`,
-        message: paymentMethod?.externalMethodId
-          ? 'Razorpay saved-method charge queued'
-          : 'Razorpay checkout action required',
-        idempotencyKey,
-      };
+      if (!paymentMethod?.externalMethodId || !paymentMethod?.externalCustomerId) {
+        return {
+          status: 'requires_action',
+          externalOrderId: `rzp_order_${invoice._id}`,
+          message: 'Razorpay customer token or ID not available',
+          idempotencyKey,
+        };
+      }
+
+      try {
+        const razorpaySettings = await getConfiguredRazorpaySettings();
+        const receiptPrefix = razorpaySettings.receiptPrefix || paymentConfig.orderReceiptPrefix || 'rcpt';
+        const receipt = `${receiptPrefix}_auto_${invoice._id}_${Date.now()}`.slice(0, 40);
+
+        const order = await createConfiguredRazorpayOrder({
+          amount: invoice.totalAmount,
+          currency: invoice.currency || 'INR',
+          receipt,
+          notes: {
+            invoiceId: invoice._id.toString(),
+            subscriptionId: invoice.subscriptionId?.toString(),
+            clientId: invoice.clientId.toString(),
+            autoPay: 'true',
+          },
+        });
+
+        const client = await Client.findById(invoice.clientId);
+        const email = paymentMethod.billingDetails?.email || client?.email || 'billing@conversai.in';
+        const contact = paymentMethod.billingDetails?.phone || client?.phone || '9999999999';
+
+        const paymentResult = await chargeSavedRazorpayToken({
+          amount: invoice.totalAmount,
+          currency: invoice.currency || 'INR',
+          customerId: paymentMethod.externalCustomerId,
+          token: paymentMethod.externalMethodId,
+          email,
+          contact,
+          orderId: order.id,
+          description: `Auto-payment for invoice ${invoice.invoiceNumber}`,
+        });
+
+        if (['captured', 'authorized'].includes(paymentResult.status)) {
+          return {
+            status: 'succeeded',
+            externalOrderId: order.id,
+            externalPaymentId: paymentResult.id,
+            message: 'Razorpay auto-charge succeeded',
+            gatewayResponse: paymentResult,
+          };
+        } else {
+          return {
+            status: 'failed',
+            externalOrderId: order.id,
+            message: `Razorpay payment failed with status: ${paymentResult.status}`,
+            gatewayResponse: paymentResult,
+          };
+        }
+      } catch (error) {
+        logger.error(`Razorpay auto-charge error for invoice ${invoice._id}: ${error.message}`);
+        return {
+          status: 'failed',
+          message: error.response?.data?.error?.description || error.message,
+        };
+      }
     },
     verifyWebhook() {
       return true;

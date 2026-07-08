@@ -14,6 +14,7 @@ import {
   getConfiguredRazorpaySettings,
   getPlanAmount,
   getPlanCurrency,
+  verifyConfiguredRazorpayPayment as verifyRazorpayPayment,
 } from '../utils/razorpay.js';
 
 // @desc    Get all plans
@@ -489,7 +490,7 @@ export const createSubscription = async (req, res, next) => {
 // @access  Private
 export const changePlan = async (req, res, next) => {
   try {
-    const { newPlanId } = req.body;
+    const { newPlanId, razorpay_payment_id, razorpay_order_id, razorpay_signature } = req.body;
 
     const subscription = await Subscription.findById(req.params.id);
 
@@ -524,12 +525,180 @@ export const changePlan = async (req, res, next) => {
 
     const oldPlan = await Plan.findById(subscription.planId);
 
+    // Calculate prorated remaining amount
+    const now = new Date();
+    const currentPeriodStart = new Date(subscription.currentPeriodStart);
+    const currentPeriodEnd = new Date(subscription.currentPeriodEnd);
+
+    const totalPeriodMs = currentPeriodEnd.getTime() - currentPeriodStart.getTime();
+    const remainingMs = currentPeriodEnd.getTime() - now.getTime();
+
+    let remainingFraction = totalPeriodMs > 0 ? remainingMs / totalPeriodMs : 0;
+    remainingFraction = Math.max(0, Math.min(1, remainingFraction));
+
+    const oldPrice = subscription.billingCycle === 'yearly' ? oldPlan.price.yearly : oldPlan.price.monthly;
+    const newPrice = subscription.billingCycle === 'yearly' ? newPlan.price.yearly : newPlan.price.monthly;
+
+    const priceDifference = newPrice - oldPrice;
+    let proratedAmount = 0;
+
+    if (priceDifference > 0) {
+      proratedAmount = Number((priceDifference * remainingFraction).toFixed(2));
+    }
+
+    // Razorpay requires a minimum amount of 1.00 for transactions
+    if (proratedAmount < 1.00) {
+      proratedAmount = 0;
+    }
+
+    if (proratedAmount > 0) {
+      if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
+        // Try creating a Razorpay order first
+        try {
+          const razorpaySettings = await getConfiguredRazorpaySettings();
+          const keyId = await getConfiguredRazorpayKeyId();
+          if (!keyId) {
+            throw new Error('Razorpay key ID is not configured');
+          }
+
+          const receiptPrefix = razorpaySettings.receiptPrefix || paymentConfig.orderReceiptPrefix || 'rcpt';
+          const receipt = `${receiptPrefix}_upgrade_${subscription._id}_${Date.now()}`.slice(0, 40);
+          
+          const order = await createGatewayOrder({
+            amount: proratedAmount,
+            currency: razorpaySettings.currency || subscription.billing?.currency || 'INR',
+            receipt,
+            notes: {
+              subscriptionId: subscription._id.toString(),
+              planId: newPlan._id.toString(),
+              planName: newPlan.name,
+              billingCycle: subscription.billingCycle,
+              upgrade: 'true',
+              clientId: client._id.toString()
+            },
+          });
+
+          return res.status(200).json({
+            success: true,
+            requiresPayment: true,
+            amount: proratedAmount,
+            currency: order.currency,
+            paymentData: {
+              keyId: order.keyId || keyId,
+              orderId: order.id,
+              amount: order.amount,
+              currency: order.currency,
+              themeColor: razorpaySettings.themeColor || paymentConfig.checkoutThemeColor || '#047857',
+            }
+          });
+        } catch (razorpayError) {
+          logger.warn(`Could not create Razorpay order for upgrade, falling back to manual billing: ${razorpayError.message}`);
+          
+          // Fallback to manual billing: upgrade plan but mark billing as pending
+          subscription.planId = newPlan._id;
+          subscription.billing.amount = subscription.billingCycle === 'yearly' 
+            ? newPlan.price.yearly 
+            : newPlan.price.monthly;
+          subscription.billing.paymentStatus = 'pending';
+          await subscription.save();
+
+          // Sync Client
+          client.plan = newPlan.name;
+          client.usageLimit = newPlan.features.messagesPerMonth === -1
+            ? 999999999
+            : newPlan.features.messagesPerMonth;
+          await client.save();
+
+          const invoiceNumber = `INV-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+          await BillingInvoice.create({
+            clientId: client._id,
+            subscriptionId: subscription._id,
+            planId: newPlan._id,
+            invoiceNumber,
+            idempotencyKey: `upgrade_offline:${subscription._id}:${Date.now()}`,
+            status: 'open',
+            amount: proratedAmount,
+            taxAmount: 0,
+            totalAmount: proratedAmount,
+            currency: subscription.billing?.currency || 'INR',
+            periodStart: now,
+            periodEnd: currentPeriodEnd,
+            dueDate: now,
+            provider: 'manual',
+          });
+
+          return res.status(200).json({
+            success: true,
+            requiresPayment: false,
+            message: `Plan upgraded to ${newPlan.displayName || newPlan.name}. A prorated outstanding payment of ${proratedAmount} is due.`,
+            data: subscription,
+          });
+        }
+      }
+
+      // If payment details are present, verify them
+      try {
+        await verifyRazorpayPayment({
+          orderId: razorpay_order_id,
+          paymentId: razorpay_payment_id,
+          signature: razorpay_signature,
+          expectedAmount: proratedAmount,
+          expectedCurrency: subscription.billing?.currency || 'INR',
+        });
+      } catch (error) {
+        logger.warn(`Payment verification failed for client ${client.name} upgrade: ${error.message}`);
+        return res.status(400).json({
+          success: false,
+          message: error.message || 'Payment verification failed',
+        });
+      }
+
+      // Record payment
+      await subscription.addPayment({
+        amount: proratedAmount,
+        currency: subscription.billing?.currency || 'INR',
+        status: 'paid',
+        paymentMethod: 'razorpay',
+        transactionId: razorpay_payment_id,
+        description: `Upgrade prorated payment to ${newPlan.displayName || newPlan.name}`,
+      });
+
+      // Create BillingInvoice
+      const invoiceNumber = `INV-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+      await BillingInvoice.create({
+        clientId: client._id,
+        subscriptionId: subscription._id,
+        planId: newPlan._id,
+        invoiceNumber,
+        idempotencyKey: `upgrade:${subscription._id}:${razorpay_payment_id}`,
+        status: 'paid',
+        amount: proratedAmount,
+        taxAmount: 0,
+        totalAmount: proratedAmount,
+        currency: subscription.billing?.currency || 'INR',
+        periodStart: now,
+        periodEnd: currentPeriodEnd,
+        dueDate: now,
+        paidAt: now,
+        provider: 'razorpay',
+      });
+    }
+
+    // Actually update plan fields
     subscription.planId = newPlan._id;
     subscription.billing.amount = subscription.billingCycle === 'yearly' 
       ? newPlan.price.yearly 
       : newPlan.price.monthly;
+    subscription.billing.paymentStatus = 'paid';
 
     await subscription.save();
+
+    // Sync Client
+    client.plan = newPlan.name;
+    client.usageLimit = newPlan.features.messagesPerMonth === -1
+      ? 999999999
+      : newPlan.features.messagesPerMonth;
+    await client.save();
 
     logger.info(`Subscription plan changed from ${oldPlan.name} to ${newPlan.name} for client ${client.name}`);
 
