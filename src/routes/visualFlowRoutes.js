@@ -9,6 +9,7 @@ import {
   createFlowVersion,
   getFlowAnalytics,
   testFlow,
+  startFlowForUser,
 } from '../controllers/visualFlowController.js';
 import { protectOrApiKey, authorize } from '../middleware/auth.js';
 
@@ -31,5 +32,6 @@ router.post('/:id/publish', protectOrApiKey, authorize('admin', 'user', 'super-a
 router.post('/:id/version', protectOrApiKey, authorize('admin', 'user', 'super-admin'), createFlowVersion);
 router.get('/:id/analytics', protectOrApiKey, getFlowAnalytics);
 router.post('/:id/test', protectOrApiKey, authorize('admin', 'user', 'super-admin'), testFlow);
+router.post('/:id/start', protectOrApiKey, authorize('admin', 'user', 'super-admin'), startFlowForUser);
 
 export default router;

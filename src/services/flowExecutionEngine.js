@@ -155,7 +155,7 @@ class FlowExecutionEngine {
   /**
    * Start a new flow session
    */
-  async startNewSession(flow, contact, phoneNumber, conversationId = null) {
+  async startNewSession(flow, contact, phoneNumber, conversationId = null, initialVariables = {}) {
     try {
       const sessionTimeout = flow.settings.sessionTimeout || 30;
       const expiresAt = new Date(Date.now() + sessionTimeout * 60 * 1000);
@@ -166,6 +166,10 @@ class FlowExecutionEngine {
         contactId: contact._id,
         phoneNumber,
         conversationId,
+        sessionData: {
+          phoneNumber,
+          ...initialVariables,
+        },
         currentNode: {
           nodeId: flow.flowData.startNode,
           nodeType: 'start',

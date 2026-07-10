@@ -2,6 +2,10 @@ import VisualBotFlow from '../models/VisualBotFlow.js';
 import FlowSession from '../models/FlowSession.js';
 import FlowWebhook from '../models/FlowWebhook.js';
 import Client from '../models/Client.js';
+import Contact from '../models/Contact.js';
+import Conversation from '../models/Conversation.js';
+import flowEngine from '../services/flowExecutionEngine.js';
+import { normalizePhoneNumber } from '../utils/phoneNumber.js';
 import logger from '../utils/logger.js';
 
 // @desc    Create new visual bot flow
@@ -504,6 +508,186 @@ export const testFlow = async (req, res, next) => {
     });
   } catch (error) {
     logger.error(`Test flow error: ${error.message}`);
+    next(error);
+  }
+};
+
+// @desc    Start a selected visual flow for a contact or phone number
+// @route   POST /api/v1/visual-flows/:id/start
+// @access  Private
+export const startFlowForUser = async (req, res, next) => {
+  try {
+    const {
+      contactId,
+      phoneNumber,
+      countryCode,
+      phoneNumberId,
+      initialVariables = {},
+      restartExisting = true,
+      createContactIfMissing = true,
+    } = req.body;
+
+    const flow = await VisualBotFlow.findById(req.params.id);
+
+    if (!flow) {
+      return res.status(404).json({
+        success: false,
+        message: 'Flow not found',
+      });
+    }
+
+    const client = await Client.findById(flow.clientId);
+    if (!client) {
+      return res.status(404).json({
+        success: false,
+        message: 'Client not found',
+      });
+    }
+
+    if (req.user.role !== 'admin' && req.user.role !== 'super-admin' && client.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'Not authorized to start this flow',
+      });
+    }
+
+    if (flow.status !== 'published' || !flow.settings?.isActive) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only active published flows can be started manually',
+      });
+    }
+
+    let contact = null;
+    let normalizedPhone = '';
+
+    if (contactId) {
+      contact = await Contact.findOne({ _id: contactId, clientId: flow.clientId });
+      if (!contact) {
+        return res.status(404).json({
+          success: false,
+          message: 'Contact not found for this client',
+        });
+      }
+      normalizedPhone = normalizePhoneNumber(contact.phoneNumber, countryCode);
+    } else if (phoneNumber) {
+      normalizedPhone = normalizePhoneNumber(phoneNumber, countryCode);
+      contact = await Contact.findOne({
+        clientId: flow.clientId,
+        phoneNumber: normalizedPhone,
+      });
+
+      if (!contact && createContactIfMissing) {
+        contact = await Contact.create({
+          clientId: flow.clientId,
+          phoneNumber: normalizedPhone,
+          phoneNumberId: phoneNumberId || null,
+          source: 'api',
+          lifecycleStage: 'lead',
+          tags: ['facebook-lead'],
+        });
+      }
+    }
+
+    if (!normalizedPhone) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide contactId or phoneNumber',
+      });
+    }
+
+    if (!contact) {
+      return res.status(404).json({
+        success: false,
+        message: 'Contact not found. Set createContactIfMissing=true to create one.',
+      });
+    }
+
+    const resolvedPhoneNumberId =
+      phoneNumberId ||
+      contact.phoneNumberId ||
+      flow.trigger?.phoneNumberIds?.[0] ||
+      null;
+
+    if (resolvedPhoneNumberId && !contact.phoneNumberId) {
+      contact.phoneNumberId = resolvedPhoneNumberId;
+      await contact.save();
+    }
+
+    const existingSession = await FlowSession.findOne({
+      clientId: flow.clientId,
+      contactId: contact._id,
+      phoneNumber: normalizedPhone,
+      status: 'active',
+    }).sort({ startedAt: -1 });
+
+    if (existingSession && !restartExisting) {
+      return res.status(409).json({
+        success: false,
+        message: 'This user already has an active flow session',
+        data: existingSession,
+      });
+    }
+
+    if (existingSession && restartExisting) {
+      await existingSession.abandon();
+    }
+
+    let conversation = null;
+    if (resolvedPhoneNumberId) {
+      conversation = await Conversation.findOneAndUpdate(
+        {
+          clientId: flow.clientId,
+          phoneNumberId: resolvedPhoneNumberId,
+          customerPhone: normalizedPhone,
+        },
+        {
+          $setOnInsert: {
+            clientId: flow.clientId,
+            phoneNumberId: resolvedPhoneNumberId,
+            customerPhone: normalizedPhone,
+            customerName: contact.name || null,
+            contactId: contact._id,
+            source: 'flow',
+          },
+          $set: {
+            contactId: contact._id,
+            lastMessageTime: new Date(),
+          },
+        },
+        { new: true, upsert: true }
+      );
+    }
+
+    const result = await flowEngine.startNewSession(
+      flow,
+      contact,
+      normalizedPhone,
+      conversation?._id || null,
+      {
+        ...initialVariables,
+        phoneNumber: normalizedPhone,
+        contactId: String(contact._id),
+        source: initialVariables.source || 'facebook_ad',
+      }
+    );
+
+    logger.info(`Visual flow manually started: ${flow.name} for ${normalizedPhone}`);
+
+    res.status(200).json({
+      success: true,
+      message: 'Flow started successfully',
+      data: {
+        ...result,
+        flowId: flow._id,
+        contactId: contact._id,
+        conversationId: conversation?._id || null,
+        phoneNumber: normalizedPhone,
+        phoneNumberId: resolvedPhoneNumberId,
+      },
+    });
+  } catch (error) {
+    logger.error(`Start visual flow error: ${error.message}`);
     next(error);
   }
 };
