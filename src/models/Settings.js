@@ -11,6 +11,7 @@ const settingsSchema = new mongoose.Schema(
     category: {
       type: String,
       enum: [
+        'system',
         'server',
         'database',
         'jwt',
