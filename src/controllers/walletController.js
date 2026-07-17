@@ -3,6 +3,7 @@ import Wallet from '../models/Wallet.js';
 import MessageBillingRate from '../models/MessageBillingRate.js';
 import Client from '../models/Client.js';
 import PaymentProviderConfig from '../models/PaymentProviderConfig.js';
+import Settings from '../models/Settings.js';
 import logger from '../utils/logger.js';
 import {
   createConfiguredRazorpayOrder as createGatewayOrder,
@@ -59,8 +60,12 @@ export const getWallet = async (req, res, next) => {
       .sort({ createdAt: -1 })
       .limit(20);
 
+    const walletSystemEnabledSetting = await Settings.getSetting(null, 'system', 'WALLET_SYSTEM_ENABLED', 'true');
+    const walletSystemEnabled = walletSystemEnabledSetting === true || walletSystemEnabledSetting === 'true';
+
     res.status(200).json({
       success: true,
+      walletSystemEnabled,
       data: {
         wallet,
         summary: {
