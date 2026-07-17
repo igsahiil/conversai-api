@@ -246,3 +246,77 @@ export const requireAddon = (addonKey) => async (req, res, next) => {
     return next(error);
   }
 };
+
+export const activateAddonWithPayment = async ({ clientId, addonKey, userId, transactionId, paymentMethod = 'razorpay' }) => {
+  const definition = ADDON_CATALOG.find((item) => item.key === addonKey);
+  if (!definition) {
+    const error = new Error('Add-on not found in catalog');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  let entitlement = await AddonEntitlement.findOne({ clientId, addonKey });
+  entitlement = await expireIfNeeded(entitlement);
+
+  if (isEntitlementActive(entitlement)) {
+    return { entitlement, alreadyActive: true };
+  }
+
+  const now = new Date();
+  const expiresAt =
+    definition.billingCycle === 'monthly'
+      ? new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
+      : null;
+
+  let tokenGrant = null;
+  const metadata = entitlement?.metadata || {};
+
+  if (!entitlement) {
+    entitlement = new AddonEntitlement({ clientId, addonKey });
+  }
+
+  if (
+    definition.key === ADDON_KEYS.AI_ASSISTANCE &&
+    definition.includedTokens > 0 &&
+    !metadata.includedTokensGranted
+  ) {
+    tokenGrant = await grantAITokens({
+      clientId,
+      tokens: definition.includedTokens,
+      reason: `${definition.name} first activation included tokens`,
+      referenceType: 'addon_activation',
+      referenceId: transactionId || `${addonKey}:${now.getTime()}`,
+      metadata: {
+        addonKey,
+        userId,
+        includedWithAddon: true,
+      },
+    });
+  }
+
+  entitlement.status = 'active';
+  entitlement.pricePaise = definition.pricePaise;
+  entitlement.currency = definition.currency;
+  entitlement.billingCycle = definition.billingCycle;
+  entitlement.activatedAt = now;
+  entitlement.expiresAt = expiresAt;
+  entitlement.lastPaymentTransactionId = transactionId || null;
+  entitlement.metadata = {
+    ...metadata,
+    activatedBy: userId?.toString?.() || userId,
+    addonName: definition.name,
+    paymentMethod,
+    isDirectPaid: true,
+    ...(tokenGrant
+      ? {
+          includedTokensGranted: true,
+          includedTokens: definition.includedTokens,
+          includedTokensTransactionId: tokenGrant.transaction._id.toString(),
+        }
+      : {}),
+  };
+  await entitlement.save();
+
+  return { entitlement, tokenGrant, alreadyActive: false };
+};
+

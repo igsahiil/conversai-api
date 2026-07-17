@@ -184,3 +184,32 @@ export const consumeAITokens = async ({
 
   return { account, transaction, consumedTokens, requestedTokens };
 };
+
+export const purchaseAITokensWithPayment = async ({ clientId, packKey, userId, transactionId, paymentMethod = 'razorpay' }) => {
+  const pack = getTokenPack(packKey);
+  if (!pack) {
+    const error = new Error('AI token pack not found');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const account = await getOrCreateAITokenAccount(clientId);
+  account.purchasedTokens += pack.tokens;
+  account.status = 'active';
+  account.lastPurchasedAt = new Date();
+  await account.save();
+
+  const transaction = await AITokenTransaction.create({
+    clientId,
+    accountId: account._id,
+    type: 'purchase',
+    tokens: pack.tokens,
+    balanceAfterTokens: account.purchasedTokens - account.usedTokens,
+    referenceType: 'direct_payment',
+    referenceId: transactionId || `${pack.key}:${Date.now()}`,
+    description: `${pack.name} purchased (direct payment)`,
+    metadata: { packKey, userId, paymentMethod, isDirectPaid: true },
+  });
+
+  return { account, transaction, pack };
+};

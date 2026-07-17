@@ -4,6 +4,8 @@ import {
   cancelAddon,
   getClientForUser,
   listEntitlements,
+  activateAddonWithPayment,
+  getAddonDefinition,
 } from '../services/addonService.js';
 import { getOrCreateWallet, fromPaise as walletFromPaise } from '../services/walletService.js';
 import {
@@ -11,8 +13,18 @@ import {
   getOrCreateAITokenAccount,
   purchaseAITokenPack,
   serializeAITokenAccount,
+  purchaseAITokensWithPayment,
+  getTokenPack,
 } from '../services/aiTokenService.js';
 import logger from '../utils/logger.js';
+import paymentConfig from '../config/payment.js';
+import {
+  createConfiguredRazorpayOrder as createGatewayOrder,
+  getConfiguredRazorpayKeyId,
+  getConfiguredRazorpaySettings,
+  verifyConfiguredRazorpayPayment as verifyRazorpayPayment,
+} from '../utils/razorpay.js';
+
 
 const serializeEntitlement = (entitlement) => ({
   id: entitlement._id,
@@ -194,6 +206,236 @@ export const purchaseAITokens = async (req, res, next) => {
   }
 };
 
+export const createAddonPaymentOrder = async (req, res, next) => {
+  try {
+    const client = await getClientForUser(req, req.body.clientId);
+    const { addonKey } = req.params;
+
+    const addon = getAddonDefinition(addonKey);
+    if (!addon) {
+      return res.status(404).json({
+        success: false,
+        message: 'Add-on not found in catalog',
+      });
+    }
+
+    if (addon.type === 'free' || addon.pricePaise <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'This add-on is free and does not require payment',
+      });
+    }
+
+    const amount = addon.pricePaise / 100;
+    const currency = addon.currency || 'INR';
+
+    const razorpaySettings = await getConfiguredRazorpaySettings();
+    const receiptPrefix = razorpaySettings.receiptPrefix || paymentConfig.orderReceiptPrefix || 'rcpt';
+    const receipt = `${receiptPrefix}_addon_${Date.now()}`.slice(0, 40);
+
+    const order = await createGatewayOrder({
+      amount,
+      currency: razorpaySettings.currency || currency,
+      receipt,
+      notes: {
+        clientId: client._id.toString(),
+        addonKey,
+        addonName: addon.name,
+      },
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Razorpay order created successfully',
+      data: {
+        keyId: order.keyId || await getConfiguredRazorpayKeyId(),
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency,
+        receipt: order.receipt,
+        paymentMethods: razorpaySettings.allowedMethods || 'all',
+        themeColor: razorpaySettings.themeColor || paymentConfig.checkoutThemeColor,
+        configSource: order.configSource || 'env',
+        addon: {
+          key: addon.key,
+          name: addon.name,
+          amount,
+          currency,
+        },
+      },
+    });
+  } catch (error) {
+    logger.error(`Create addon Razorpay order error: ${error.message}`);
+    next(error);
+  }
+};
+
+export const verifyAddonPayment = async (req, res, next) => {
+  try {
+    const client = await getClientForUser(req, req.body.clientId);
+    const { addonKey } = req.params;
+    const { razorpay_payment_id, razorpay_order_id, razorpay_signature } = req.body;
+
+    if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing payment details',
+      });
+    }
+
+    const addon = getAddonDefinition(addonKey);
+    if (!addon) {
+      return res.status(404).json({
+        success: false,
+        message: 'Add-on not found in catalog',
+      });
+    }
+
+    const expectedAmount = addon.pricePaise / 100;
+    const expectedCurrency = addon.currency || 'INR';
+
+    await verifyRazorpayPayment({
+      orderId: razorpay_order_id,
+      paymentId: razorpay_payment_id,
+      signature: razorpay_signature,
+      expectedAmount,
+      expectedCurrency,
+    });
+
+    const result = await activateAddonWithPayment({
+      clientId: client._id,
+      addonKey,
+      userId: req.user._id,
+      transactionId: razorpay_payment_id,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Add-on payment verified and activated successfully',
+      data: {
+        entitlement: serializeEntitlement(result.entitlement),
+        tokenGrant: result.tokenGrant || null,
+      },
+    });
+  } catch (error) {
+    logger.error(`Verify addon payment error: ${error.message}`);
+    next(error);
+  }
+};
+
+export const createAITokenPaymentOrder = async (req, res, next) => {
+  try {
+    const client = await getClientForUser(req, req.body.clientId);
+    const { packKey } = req.body;
+
+    const pack = getTokenPack(packKey);
+    if (!pack) {
+      return res.status(404).json({
+        success: false,
+        message: 'AI token pack not found',
+      });
+    }
+
+    const amount = pack.pricePaise / 100;
+    const currency = pack.currency || 'INR';
+
+    const razorpaySettings = await getConfiguredRazorpaySettings();
+    const receiptPrefix = razorpaySettings.receiptPrefix || paymentConfig.orderReceiptPrefix || 'rcpt';
+    const receipt = `${receiptPrefix}_aitoken_${Date.now()}`.slice(0, 40);
+
+    const order = await createGatewayOrder({
+      amount,
+      currency: razorpaySettings.currency || currency,
+      receipt,
+      notes: {
+        clientId: client._id.toString(),
+        packKey,
+        packName: pack.name,
+      },
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Razorpay order created successfully for AI tokens',
+      data: {
+        keyId: order.keyId || await getConfiguredRazorpayKeyId(),
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency,
+        receipt: order.receipt,
+        paymentMethods: razorpaySettings.allowedMethods || 'all',
+        themeColor: razorpaySettings.themeColor || paymentConfig.checkoutThemeColor,
+        configSource: order.configSource || 'env',
+        pack: {
+          key: pack.key,
+          name: pack.name,
+          amount,
+          currency,
+        },
+      },
+    });
+  } catch (error) {
+    logger.error(`Create AI tokens Razorpay order error: ${error.message}`);
+    next(error);
+  }
+};
+
+export const verifyAITokenPayment = async (req, res, next) => {
+  try {
+    const client = await getClientForUser(req, req.body.clientId);
+    const { packKey, razorpay_payment_id, razorpay_order_id, razorpay_signature } = req.body;
+
+    if (!packKey || !razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing purchase details',
+      });
+    }
+
+    const pack = getTokenPack(packKey);
+    if (!pack) {
+      return res.status(404).json({
+        success: false,
+        message: 'AI token pack not found',
+      });
+    }
+
+    const expectedAmount = pack.pricePaise / 100;
+    const expectedCurrency = pack.currency || 'INR';
+
+    await verifyRazorpayPayment({
+      orderId: razorpay_order_id,
+      paymentId: razorpay_payment_id,
+      signature: razorpay_signature,
+      expectedAmount,
+      expectedCurrency,
+    });
+
+    const result = await purchaseAITokensWithPayment({
+      clientId: client._id,
+      packKey,
+      userId: req.user._id,
+      transactionId: razorpay_payment_id,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'AI tokens purchase verified successfully',
+      data: {
+        account: serializeAITokenAccount(result.account),
+        transaction: result.transaction,
+        pack: {
+          ...result.pack,
+          price: walletFromPaise(result.pack.pricePaise),
+        },
+      },
+    });
+  } catch (error) {
+    logger.error(`Verify AI tokens payment error: ${error.message}`);
+    next(error);
+  }
+};
+
 export default {
   getAddonCatalog,
   getAddonEntitlements,
@@ -201,4 +443,8 @@ export default {
   cancelClientAddon,
   getAITokenBalance,
   purchaseAITokens,
+  createAddonPaymentOrder,
+  verifyAddonPayment,
+  createAITokenPaymentOrder,
+  verifyAITokenPayment,
 };

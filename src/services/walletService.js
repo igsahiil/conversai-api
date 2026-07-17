@@ -4,6 +4,7 @@ import MessageBillingRate from '../models/MessageBillingRate.js';
 import MessageBillingEvent from '../models/MessageBillingEvent.js';
 import Message from '../models/Message.js';
 import Template from '../models/Template.js';
+import Settings from '../models/Settings.js';
 import { createNotification } from './notificationService.js';
 
 export const INDIA_DEFAULT_RATES = [
@@ -298,6 +299,26 @@ export const prepareMessageBilling = async ({
   const wallet = await getOrCreateWallet(clientId);
   const rate = await getCurrentRate(normalizedCategory, countryCode);
   const amountPaise = rate.customerRatePaise;
+
+  const walletSystemEnabled = await Settings.getSetting(null, 'system', 'WALLET_SYSTEM_ENABLED', 'true');
+  if (walletSystemEnabled === false || walletSystemEnabled === 'false') {
+    const billingEvent = await MessageBillingEvent.create({
+      clientId,
+      messageId,
+      whatsappMessageId,
+      walletId: wallet._id,
+      category: normalizedCategory,
+      countryCode,
+      currency: wallet.currency,
+      estimatedChargePaise: 0,
+      finalChargePaise: 0,
+      status: 'free',
+      reason: 'wallet_system_disabled_globally',
+      metadata,
+    });
+
+    return { wallet, billingEvent, billingSummary: buildBillingSummary(billingEvent, rate), reserved: false };
+  }
 
   if (amountPaise === 0) {
     const billingEvent = await MessageBillingEvent.create({

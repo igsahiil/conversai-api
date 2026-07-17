@@ -10,6 +10,7 @@
     "seed:plans": "node src/scripts/seedPlans.js",
     "seed:countries": "node src/scripts/seedCountries.js",
     "seed:wallet-rates": "node src/scripts/seedWalletRates.js",
+    "seed:system-configs": "node src/scripts/seedSystemConfigs.js",
     "make:system-admin": "node src/scripts/makeSystemAdmin.js",
     "test": "jest --coverage",
     "lint": "eslint src/**/*.js",
