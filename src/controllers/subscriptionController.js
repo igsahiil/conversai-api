@@ -155,6 +155,13 @@ export const createRazorpayOrder = async (req, res, next) => {
       });
     }
 
+    if (plan.name === 'Free' && billingCycle === 'yearly') {
+      return res.status(400).json({
+        success: false,
+        message: 'Yearly billing is not available for the Trial plan',
+      });
+    }
+
     const amount = getPlanAmount(plan, billingCycle);
     const currency = getPlanCurrency(plan);
 
@@ -429,6 +436,13 @@ export const createSubscription = async (req, res, next) => {
       return res.status(404).json({
         success: false,
         message: 'Plan not found',
+      });
+    }
+
+    if (plan.name === 'Free' && billingCycle === 'yearly') {
+      return res.status(400).json({
+        success: false,
+        message: 'Yearly billing is not available for the Trial plan',
       });
     }
 

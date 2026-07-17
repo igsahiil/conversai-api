@@ -4,12 +4,12 @@ export const defaultPlans = [
     displayName: 'Free Trial',
     description: '7-day trial workspace for exploring ConversAI AI features. Message credits charged extra.',
     price: {
-      monthly: 0,
+      monthly: 9,
       yearly: 0,
       currency: 'INR',
     },
     features: {
-      messagesPerMonth: 100,
+      messagesPerMonth: 500,
       conversationsPerMonth: 50,
       whatsappNumbers: 1,
       businesses: 1,
@@ -51,18 +51,18 @@ export const defaultPlans = [
     displayName: 'Starter',
     description: 'For small teams. Includes 1 number, 2 users, shared inbox, basic broadcasts. Meta messaging charged via wallet.',
     price: {
-      monthly: 999,
-      yearly: 9990,
+      monthly: 99,
+      yearly: 990,
       currency: 'INR',
     },
     features: {
-      messagesPerMonth: 2000,
+      messagesPerMonth: 3000,
       conversationsPerMonth: 500,
       whatsappNumbers: 1,
       businesses: 1,
       teamMembers: 2,
       templates: 20,
-      contacts: 1000,
+      contacts: 1500,
       integrations: 2,
       apiAccess: false,
       apiCallsPerDay: 500,
@@ -98,8 +98,8 @@ export const defaultPlans = [
     displayName: 'Growth',
     description: 'For growing teams. Includes 5 users, visual chatbot builder, campaigns, API, Google Sheets & CRM integrations.',
     price: {
-      monthly: 2999,
-      yearly: 29990,
+      monthly: 999,
+      yearly: 9990,
       currency: 'INR',
     },
     features: {
@@ -145,8 +145,8 @@ export const defaultPlans = [
     displayName: 'Pro',
     description: 'For scaling teams. Includes 10 users, advanced AI bot, webhooks, Shopify/WooCommerce & advanced automation.',
     price: {
-      monthly: 5999,
-      yearly: 59990,
+      monthly: 1999,
+      yearly: 19990,
       currency: 'INR',
     },
     features: {
@@ -192,8 +192,8 @@ export const defaultPlans = [
     displayName: 'Business',
     description: 'For large enterprises. Multiple WhatsApp numbers, priority 24/7 support, advanced AI Agents, high speed broadcasts.',
     price: {
-      monthly: 14999,
-      yearly: 149990,
+      monthly: 2999,
+      yearly: 29990,
       currency: 'INR',
     },
     features: {
@@ -239,8 +239,8 @@ export const defaultPlans = [
     displayName: 'Enterprise',
     description: 'Custom volumes, volume discounts, managed onboarding, dedicated TAM support, and white-label dashboard integrations.',
     price: {
-      monthly: 29999,
-      yearly: 299990,
+      monthly: 4999,
+      yearly: 49990,
       currency: 'INR',
     },
     features: {

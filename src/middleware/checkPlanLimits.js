@@ -2,6 +2,8 @@ import Client from '../models/Client.js';
 import Plan from '../models/Plan.js';
 import TeamMember from '../models/TeamMember.js';
 import logger from '../utils/logger.js';
+import { getPlanLimit, isUnlimited } from '../config/planLimits.js';
+
 
 /**
  * Middleware to check if client can add more team members based on their plan
